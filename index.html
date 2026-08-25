@@ -451,16 +451,38 @@
         });
     }
 
-    document.getElementById('downloadApngBtn').addEventListener('click', () => {
+    // === APNGとして保存ボタンの処理（変更部分） ===
+    document.getElementById('downloadApngBtn').addEventListener('click', async () => {
         if (!generatedApngBlob) return;
-        const url = URL.createObjectURL(generatedApngBlob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = 'merged_apng.png';
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        
+        const filename = 'merged_apng.png';
+        const file = new File([generatedApngBlob], filename, { type: 'image/png' });
+        
+        // スマホ・タブレットからのアクセスか判定する
+        const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+
+        // スマホの場合のみ共有メニューを開く
+        if (isMobile && navigator.canShare && navigator.canShare({ files: [file] })) {
+            try {
+                await navigator.share({
+                    files: [file],
+                    title: '合成APNG画像'
+                });
+            } catch (err) {
+                console.log('共有がキャンセルされました:', err);
+            }
+        } else {
+            // PC等の場合：ワンクリックで直接ダウンロード
+            const url = URL.createObjectURL(generatedApngBlob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
     });
 
+    // === ZIPとして保存ボタンの処理（変更部分） ===
     document.getElementById('downloadZipBtn').addEventListener('click', async () => {
         if (generatedFrames.length === 0) return;
         const zip = new JSZip();
@@ -481,12 +503,32 @@
 
             await setStatus('ZIPをダウンロードしています...');
             const zipBlob = await zip.generateAsync({ type: 'blob' });
-            const url = URL.createObjectURL(zipBlob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = 'frames.zip';
-            a.click();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            
+            const filename = 'frames.zip';
+            const file = new File([zipBlob], filename, { type: 'application/zip' });
+            
+            // スマホ・タブレットからのアクセスか判定する
+            const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+
+            // スマホの場合のみ共有メニューを開く（一部端末でZIPの共有が弾かれる場合を考慮しつつ実装）
+            if (isMobile && navigator.canShare && navigator.canShare({ files: [file] })) {
+                try {
+                    await navigator.share({
+                        files: [file],
+                        title: '分割フレームZIP'
+                    });
+                } catch (err) {
+                    console.log('共有がキャンセルされました:', err);
+                }
+            } else {
+                // PC等の場合、もしくは共有API非対応の場合
+                const url = URL.createObjectURL(zipBlob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = filename;
+                a.click();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+            }
 
         } catch (e) {
             console.error(e);
