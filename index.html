@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>APNG 合成ツール</title>
+    <style>
+        body {
+            font-family: "Helvetica Neue", Arial, "Hiragino Kaku Gothic ProN", "Hiragino Sans", Meiryo, sans-serif;
+            padding: 15px;
+            max-width: 900px;
+            margin: auto;
+            color: #333;
+            background-color: #f4f6f9;
+        }
+        h1 { text-align: center; font-size: 22px; color: #2c3e50; margin: 10px 0 20px 0; }
+        
+        .box {
+            background: #fff;
+            border: 1px solid #e1e4e8;
+            padding: 15px 20px;
+            margin-bottom: 15px;
+            border-radius: 10px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.02);
+        }
+        h3 { margin-top: 0; font-size: 16px; color: #34495e; border-bottom: 2px solid #f0f2f5; padding-bottom: 8px; margin-bottom: 15px; }
+        
+        /* ドラッグ＆ドロップエリア（横並び対応） */
+        .file-input-container { display: flex; flex-direction: row; gap: 15px; align-items: stretch; }
+        
+        .drop-zone {
+            flex: 1;
+            border: 2px dashed #b5c4d6;
+            border-radius: 8px;
+            padding: 25px 15px;
+            text-align: center;
+            background-color: #f8fafc;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+        }
+        .drop-zone:hover, .drop-zone.dragover { border-color: #007bff; background-color: #eef6ff; }
+        .drop-zone p { margin: 0; font-size: 15px; color: #333; pointer-events: none; line-height: 1.5; }
+        .drop-zone .icon { font-size: 28px; color: #8ba1b7; margin-bottom: 5px; pointer-events: none;}
+        .hidden-input { display: none !important; }
+        .file-name { margin-top: 10px; font-weight: bold; color: #007bff; word-break: break-all; font-size: 13px; }
+        
+        /* ボタン類 */
+        .btn {
+            background-color: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            font-size: 15px;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: background-color 0.2s;
+            display: inline-block;
+            font-weight: bold;
+        }
+        .btn:hover { background-color: #0056b3; }
+        .btn:disabled { background-color: #aaa; cursor: not-allowed; }
+        .btn-success { background-color: #28a745; }
+        .btn-success:hover { background-color: #218838; }
+        .btn-replay { background-color: #17a2b8; padding: 8px 16px; font-size: 13px; border-radius: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);}
+        .btn-replay:hover { background-color: #138496; }
+
+        /* 丸い入れ替えボタン */
+        .swap-btn-container { display: flex; flex-direction: column; justify-content: center; align-items: center; }
+        .btn-swap { 
+            background-color: #6c757d; 
+            width: 44px; height: 44px; 
+            padding: 0; 
+            border-radius: 50%; 
+            font-size: 20px; 
+            display: flex; justify-content: center; align-items: center; 
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .btn-swap:hover { background-color: #5a6268; }
+
+        /* 結果プレビューと情報パネル */
+        #preview {
+            max-width: 100%;
+            max-height: 300px; /* プレビューが縦長になりすぎるのを防ぐ */
+            object-fit: contain;
+            border: 1px solid #ddd;
+            background-image: linear-gradient(45deg, #eee 25%, transparent 25%), 
+                              linear-gradient(-45deg, #eee 25%, transparent 25%), 
+                              linear-gradient(45deg, transparent 75%, #eee 75%), 
+                              linear-gradient(-45deg, transparent 75%, #eee 75%);
+            background-size: 20px 20px;
+            background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+            border-radius: 8px;
+        }
+        .info-panel { background: #f8f9fa; padding: 15px; border-radius: 8px; border: 1px solid #dee2e6; height: 100%; box-sizing: border-box; }
+        .info-panel ul { list-style-type: none; padding-left: 0; margin: 0; font-size: 14px;}
+        .info-panel li { border-bottom: 1px dashed #ccc; padding: 8px 0; }
+        .info-panel li:last-child { border-bottom: none; padding-bottom: 0; }
+        
+        #status { font-weight: bold; color: #d9534f; margin-bottom: 15px; text-align: center; font-size: 16px; }
+        .hidden { display: none !important; }
+
+        /* 基準設定のラジオボタン用スタイル */
+        .radio-label { cursor: pointer; font-weight: bold; padding: 8px 12px; background: #f0f2f5; border-radius: 6px; font-size: 14px; transition: background 0.2s;}
+        .radio-label:hover { background: #e2e6ea; }
+
+        /* スマホ向けレスポンシブ (縦並び化) */
+        @media (max-width: 650px) {
+            .file-input-container { flex-direction: column; }
+            .swap-btn-container { transform: rotate(90deg); margin: 5px 0; }
+        }
+    </style>
+</head>
+<body>
+
+<h1>APNG 合成ツール</h1>
+
+<div class="box">
+    <h3>1. 前景・後景の設定</h3>
+    
+    <div class="file-input-container">
+        <!-- 前景エリア -->
+        <div class="drop-zone" id="fgDropZone">
+            <div class="icon">🖼️</div>
+            <p><strong>前景用 APNG</strong><br><span style="font-size: 12px; color: #777;">ここにドロップ または クリック</span></p>
+            <input type="file" id="fgFile" accept="image/png, image/apng" class="hidden-input">
+            <div class="file-name" id="fgFileName"></div>
+        </div>
+
+        <!-- 入れ替えボタン -->
+        <div class="swap-btn-container">
+            <button id="swapBtn" class="btn btn-swap" title="前景と後景を入れ替える">⇄</button>
+            <span style="font-size: 11px; margin-top: 5px; color: #666; font-weight: bold;">入れ替え</span>
+        </div>
+
+        <!-- 後景エリア -->
+        <div class="drop-zone" id="bgDropZone">
+            <div class="icon">🖼️</div>
+            <p><strong>後景用 APNG</strong><br><span style="font-size: 12px; color: #777;">ここにドロップ または クリック</span></p>
+            <input type="file" id="bgFile" accept="image/png, image/apng" class="hidden-input">
+            <div class="file-name" id="bgFileName"></div>
+        </div>
+    </div>
+</div>
+
+<div class="box">
+    <h3 style="margin-bottom: 10px;">2. 合成の基準設定</h3>
+    <p style="font-size: 13px; color: #666; margin-top:0; margin-bottom:12px;">サイズ・再生時間・ループ数の基準にする画像を選択してください。</p>
+    <div style="display: flex; gap: 15px; flex-wrap: wrap;">
+        <label class="radio-label"><input type="radio" name="baseTarget" value="fg"> 前景画像を基準にする</label>
+        <label class="radio-label"><input type="radio" name="baseTarget" value="bg" checked> 後景画像を基準にする</label>
+    </div>
+</div>
+
+<div style="text-align: center; margin-bottom: 15px;">
+    <button id="processBtn" class="btn" style="padding: 12px 40px; font-size: 18px; box-shadow: 0 4px 6px rgba(0,123,255,0.2);">✨ 合成開始</button>
+</div>
+
+<div id="status" class="hidden">処理中...</div>
+
+<div id="resultArea" class="box hidden">
+    <h3>3. 合成結果</h3>
+    <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: stretch;">
+        <div style="flex: 1; min-width: 250px; text-align: center; display: flex; flex-direction: column; justify-content: center; align-items: center;">
+            <img id="preview" alt="合成プレビュー">
+            <div style="margin-top: 10px;">
+                <button id="replayBtn" class="btn btn-replay">🔄 プレビューを最初から再生</button>
+            </div>
+        </div>
+        <div style="flex: 1; min-width: 250px;">
+            <div class="info-panel">
+                <h4 style="margin-top: 0; color: #495057; font-size: 15px;">📊 ファイル情報</h4>
+                <ul id="resultInfo">
+                    <!-- ここに JS で情報が挿入されます -->
+                </ul>
+            </div>
+        </div>
+    </div>
+    <div style="text-align: center; margin-top: 20px; display: flex; justify-content: center; gap: 10px; flex-wrap: wrap;">
+        <button id="downloadApngBtn" class="btn">APNGとして保存</button>
+        <button id="downloadZipBtn" class="btn btn-success">各フレームを PNG (ZIP) で保存</button>
+    </div>
+</div>
+
+<!-- ライブラリ読み込み -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/upng-js@2.1.0/UPNG.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+
+<script>
+    let generatedApngBlob = null;
+    let generatedFrames = []; 
+
+    // === ドラッグ＆ドロップの設定 ===
+    function setupDropZone(zoneId, inputId, nameId) {
+        const zone = document.getElementById(zoneId);
+        const input = document.getElementById(inputId);
+        const nameDisplay = document.getElementById(nameId);
+
+        zone.addEventListener('click', () => input.click());
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+            zone.addEventListener(eventName, e => { e.preventDefault(); e.stopPropagation(); }, false);
+        });
+        ['dragenter', 'dragover'].forEach(eventName => {
+            zone.addEventListener(eventName, () => zone.classList.add('dragover'), false);
+        });
+        ['dragleave', 'drop'].forEach(eventName => {
+            zone.addEventListener(eventName, () => zone.classList.remove('dragover'), false);
+        });
+        zone.addEventListener('drop', (e) => {
+            if (e.dataTransfer.files.length > 0) {
+                input.files = e.dataTransfer.files;
+                updateFileName(input, nameDisplay);
+            }
+        });
+        input.addEventListener('change', () => updateFileName(input, nameDisplay));
+    }
+
+    function updateFileName(input, display) {
+        display.textContent = input.files.length > 0 ? `📄 ${input.files[0].name}` : '';
+    }
+
+    setupDropZone('fgDropZone', 'fgFile', 'fgFileName');
+    setupDropZone('bgDropZone', 'bgFile', 'bgFileName');
+
+    // === 前景・後景の入れ替え処理 ===
+    document.getElementById('swapBtn').addEventListener('click', () => {
+        const fgInput = document.getElementById('fgFile');
+        const bgInput = document.getElementById('bgFile');
+        
+        const tempFgFile = fgInput.files[0];
+        const tempBgFile = bgInput.files[0];
+
+        const dtFg = new DataTransfer();
+        if (tempBgFile) dtFg.items.add(tempBgFile);
+        fgInput.files = dtFg.files;
+
+        const dtBg = new DataTransfer();
+        if (tempFgFile) dtBg.items.add(tempFgFile);
+        bgInput.files = dtBg.files;
+
+        updateFileName(fgInput, document.getElementById('fgFileName'));
+        updateFileName(bgInput, document.getElementById('bgFileName'));
+
+        const radios = document.getElementsByName('baseTarget');
+        if (radios[0].checked) radios[1].checked = true;
+        else radios[0].checked = true;
+    });
+
+    // === APNGバイナリからループ数を取得・上書きする関数 ===
+    function getApngLoopCount(buffer) {
+        const view = new DataView(buffer);
+        let offset = 8; 
+        while (offset < view.byteLength) {
+            const length = view.getUint32(offset);
+            const type = String.fromCharCode(view.getUint8(offset + 4), view.getUint8(offset + 5), view.getUint8(offset + 6), view.getUint8(offset + 7));
+            if (type === 'acTL') return view.getUint32(offset + 12);
+            offset += 12 + length;
+        }
+        return 0; 
+    }
+
+    function setApngLoopCount(buffer, loopCount) {
+        const view = new DataView(buffer);
+        let offset = 8;
+        while (offset < view.byteLength) {
+            const length = view.getUint32(offset);
+            const type = String.fromCharCode(view.getUint8(offset + 4), view.getUint8(offset + 5), view.getUint8(offset + 6), view.getUint8(offset + 7));
+            if (type === 'acTL') {
+                view.setUint32(offset + 12, loopCount);
+                const crcData = new Uint8Array(buffer, offset + 4, 4 + length);
+                view.setUint32(offset + 4 + 4 + length, crc32(crcData));
+                break;
+            }
+            offset += 12 + length;
+        }
+    }
+
+    function makeCRCTable() {
+        let c; const crcTable = [];
+        for(let n = 0; n < 256; n++){
+            c = n;
+            for(let k = 0; k < 8; k++){ c = ((c&1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1)); }
+            crcTable[n] = c;
+        }
+        return crcTable;
+    }
+    function crc32(arr) {
+        const crcTable = window.crcTable || (window.crcTable = makeCRCTable());
+        let crc = 0 ^ (-1);
+        for (let i = 0; i < arr.length; i++ ) { crc = (crc >>> 8) ^ crcTable[(crc ^ arr[i]) & 0xFF]; }
+        return (crc ^ (-1)) >>> 0;
+    }
+
+    // === メイン合成処理 ===
+    document.getElementById('processBtn').addEventListener('click', async () => {
+        const fgInput = document.getElementById('fgFile');
+        const bgInput = document.getElementById('bgFile');
+        const status = document.getElementById('status');
+        const resultArea = document.getElementById('resultArea');
+        const preview = document.getElementById('preview');
+
+        if (!fgInput.files[0] || !bgInput.files[0]) {
+            alert('前景と後景のファイル両方を選択してください。');
+            return;
+        }
+
+        status.classList.remove('hidden');
+        resultArea.classList.add('hidden');
+        document.getElementById('processBtn').disabled = true;
+
+        try {
+            await setStatus('ファイルを読み込み中...');
+            const fgBuffer = await readFile(fgInput.files[0]);
+            const bgBuffer = await readFile(bgInput.files[0]);
+
+            await setStatus('APNGを解析中...');
+            const fgImg = UPNG.decode(fgBuffer);
+            const bgImg = UPNG.decode(bgBuffer);
+
+            const fgFramesRGBA = UPNG.toRGBA8(fgImg);
+            const bgFramesRGBA = UPNG.toRGBA8(bgImg);
+
+            const isBgBase = document.querySelector('input[name="baseTarget"]:checked').value === 'bg';
+            const baseImg = isBgBase ? bgImg : fgImg;
+            const baseLoopCount = getApngLoopCount(isBgBase ? bgBuffer : fgBuffer);
+            
+            const resultWidth = baseImg.width;
+            const resultHeight = baseImg.height;
+            const baseFrameCount = isBgBase ? bgFramesRGBA.length : fgFramesRGBA.length;
+            const bgFrameCount = bgFramesRGBA.length;
+            const fgFrameCount = fgFramesRGBA.length;
+
+            const resultFramesBuffer = [];
+            const delays = [];
+            generatedFrames = []; 
+
+            for (let i = 0; i < baseFrameCount; i++) {
+                if (i % 5 === 0) await setStatus(`フレーム合成中... (${i + 1}/${baseFrameCount})`);
+
+                const delay = (baseImg.frames && baseImg.frames[i]) ? (baseImg.frames[i].delay || 100) : 100;
+                delays.push(delay);
+
+                const bgIndex = Math.min(i, bgFrameCount - 1);
+                const fgIndex = Math.min(i, fgFrameCount - 1);
+
+                const bgFrameData = new Uint8ClampedArray(bgFramesRGBA[bgIndex]);
+                const fgFrameData = new Uint8ClampedArray(fgFramesRGBA[fgIndex]);
+
+                const canvas = document.createElement('canvas');
+                canvas.width = resultWidth;
+                canvas.height = resultHeight;
+                const ctx = canvas.getContext('2d');
+
+                const bgImageData = new ImageData(bgFrameData, bgImg.width, bgImg.height);
+                const bgCanvas = document.createElement('canvas');
+                bgCanvas.width = bgImg.width; bgCanvas.height = bgImg.height;
+                bgCanvas.getContext('2d').putImageData(bgImageData, 0, 0);
+                ctx.drawImage(bgCanvas, 0, 0, resultWidth, resultHeight);
+
+                const fgImageData = new ImageData(fgFrameData, fgImg.width, fgImg.height);
+                const fgCanvas = document.createElement('canvas');
+                fgCanvas.width = fgImg.width; fgCanvas.height = fgImg.height;
+                fgCanvas.getContext('2d').putImageData(fgImageData, 0, 0);
+                ctx.drawImage(fgCanvas, 0, 0, resultWidth, resultHeight);
+
+                const resultImageData = ctx.getImageData(0, 0, resultWidth, resultHeight);
+                resultFramesBuffer.push(resultImageData.data.buffer);
+                generatedFrames.push(canvas);
+            }
+
+            await setStatus('APNGをエンコード中... (数秒〜数十秒かかります)');
+            const apngBuffer = UPNG.encode(resultFramesBuffer, resultWidth, resultHeight, 0, delays);
+            
+            setApngLoopCount(apngBuffer, baseLoopCount);
+            
+            if (preview.src && preview.src.startsWith('blob:')) {
+                URL.revokeObjectURL(preview.src);
+            }
+
+            generatedApngBlob = new Blob([apngBuffer], { type: 'image/png' });
+            preview.src = URL.createObjectURL(generatedApngBlob);
+            
+            const totalDurationMs = delays.reduce((acc, d) => acc + d, 0);
+            const totalDurationSec = (totalDurationMs / 1000).toFixed(2);
+            
+            let loopText = "";
+            if (baseLoopCount === 0) {
+                loopText = `無限ループ <span style="font-size:12px; color:#666;">(1周 ${totalDurationSec}秒)</span>`;
+            } else {
+                const totalAllSec = (totalDurationSec * baseLoopCount).toFixed(2);
+                loopText = `<strong>${baseLoopCount} 回</strong> <span style="font-size:12px; color:#666;">(1周 ${totalDurationSec}秒 × ${baseLoopCount}回 = 合計 ${totalAllSec} 秒)</span>`;
+            }
+
+            const fileSizeKb = (apngBuffer.byteLength / 1024).toFixed(2);
+            const fileSizeStr = fileSizeKb > 1024 ? `${(fileSizeKb / 1024).toFixed(2)} MB` : `${fileSizeKb} KB`;
+
+            document.getElementById('resultInfo').innerHTML = `
+                <li><strong>基準にした画像:</strong> ${isBgBase ? "後景画像" : "前景画像"}</li>
+                <li><strong>画像サイズ:</strong> ${resultWidth} × ${resultHeight} px</li>
+                <li><strong>フレーム数:</strong> ${baseFrameCount} フレーム</li>
+                <li><strong>ループ設定:</strong> ${loopText}</li>
+                <li><strong>ファイル容量:</strong> ${fileSizeStr}</li>
+            `;
+
+            resultArea.classList.remove('hidden');
+            status.classList.add('hidden');
+
+            // 結果エリアまでスクロール
+            resultArea.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+        } catch (e) {
+            console.error(e);
+            alert('エラーが発生しました。ファイルが破損しているか、非対応の形式の可能性があります。');
+            status.classList.add('hidden');
+        } finally {
+            document.getElementById('processBtn').disabled = false;
+        }
+    });
+
+    // === プレビューの再再生処理 ===
+    document.getElementById('replayBtn').addEventListener('click', () => {
+        if (!generatedApngBlob) return;
+        const preview = document.getElementById('preview');
+        const oldSrc = preview.src;
+        preview.src = '';
+        setTimeout(() => {
+            const newUrl = URL.createObjectURL(generatedApngBlob);
+            preview.src = newUrl;
+            URL.revokeObjectURL(oldSrc);
+        }, 10);
+    });
+
+    // 補助関数群
+    function readFile(file) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = e => resolve(e.target.result);
+            reader.onerror = reject;
+            reader.readAsArrayBuffer(file);
+        });
+    }
+
+    function setStatus(text) {
+        return new Promise(resolve => {
+            document.getElementById('status').innerText = text;
+            requestAnimationFrame(() => setTimeout(resolve, 0));
+        });
+    }
+
+    document.getElementById('downloadApngBtn').addEventListener('click', () => {
+        if (!generatedApngBlob) return;
+        const url = URL.createObjectURL(generatedApngBlob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'merged_apng.png';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+
+    document.getElementById('downloadZipBtn').addEventListener('click', async () => {
+        if (generatedFrames.length === 0) return;
+        const zip = new JSZip();
+        const folder = zip.folder("frames");
+        const status = document.getElementById('status');
+        
+        status.classList.remove('hidden');
+        document.getElementById('downloadZipBtn').disabled = true;
+
+        try {
+            for (let i = 0; i < generatedFrames.length; i++) {
+                if (i % 10 === 0) await setStatus(`ZIPに圧縮中... (${i + 1}/${generatedFrames.length})`);
+                const canvas = generatedFrames[i];
+                const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+                const num = String(i + 1).padStart(3, '0');
+                folder.file(`frame_${num}.png`, blob);
+            }
+
+            await setStatus('ZIPをダウンロードしています...');
+            const zipBlob = await zip.generateAsync({ type: 'blob' });
+            const url = URL.createObjectURL(zipBlob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'frames.zip';
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+        } catch (e) {
+            console.error(e);
+            alert('ZIP作成中にエラーが発生しました。');
+        } finally {
+            status.classList.add('hidden');
+            document.getElementById('downloadZipBtn').disabled = false;
+        }
+    });
+</script>
+</body>
+</html>
